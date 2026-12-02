@@ -31,3 +31,7 @@ prometheus:
           password:
             name: grafana-cloud-credentials
             key: password
+        writeRelabelConfigs:
+          - sourceLabels: [__name__]
+            regex: "(crypto_price_usd|price_fetch_total|price_fetch_latency_seconds)"
+            action: keep

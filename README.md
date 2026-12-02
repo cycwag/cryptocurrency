@@ -1,6 +1,13 @@
-# Crypto Observability Stack on AWS EKS
+# Crypto Observability Stack & DevSecOps on AWS EKS
 
-Project pembelajaran end-to-end implementasi **Observability Stack (Prometheus, Grafana Cloud, Alertmanager)** di atas **Amazon EKS (Kubernetes)** untuk memonitor aplikasi crypto price tracker kustom dengan budget ketat.
+[![DevSecOps CI/CD Pipeline](https://github.com/cycwag/cryptocurrency/actions/workflows/ci-cd.yaml/badge.svg)](https://github.com/cycwag/cryptocurrency/actions/workflows/ci-cd.yaml)
+![Kubernetes](https://img.shields.io/badge/Kubernetes-EKS_v1.34-326CE5?logo=kubernetes&logoColor=white)
+![Terraform](https://img.shields.io/badge/IaC-Terraform_v1.5+-844FBA?logo=terraform&logoColor=white)
+![Prometheus](https://img.shields.io/badge/Monitoring-Prometheus-E6522C?logo=prometheus&logoColor=white)
+![Grafana](https://img.shields.io/badge/Visualization-Grafana_Cloud-F46800?logo=grafana&logoColor=white)
+![Docker](https://img.shields.io/badge/Container-Docker_Hub-2496ED?logo=docker&logoColor=white)
+
+Project end-to-end implementasi **Automated DevSecOps Pipeline** dan **Cloud-Native Observability Stack (Prometheus, Grafana Cloud, Alertmanager)** di atas **Amazon EKS (Kubernetes)** untuk memonitor aplikasi microservice crypto price tracker kustom dengan manajemen budget ketat.
 
 ---
 
@@ -48,10 +55,51 @@ Project pembelajaran end-to-end implementasi **Observability Stack (Prometheus, 
 
 ---
 
-## 3. Struktur Repository
+## 3. Automated DevSecOps CI/CD Pipeline
+
+Pipeline otomatis berbasis **GitHub Actions** (`.github/workflows/ci-cd.yaml`) mengimplementasikan *security shift-left* sebelum image container dirilis ke registry:
+
+```mermaid
+flowchart TD
+    A["Push / PR to main"] --> B["Job 1: Code & Secret Security"]
+    A --> C["Job 2: IaC & Manifest Security"]
+    
+    subgraph Job1 ["Job 1: Code & Secret Security"]
+        B1["Gitleaks: Secret Leak Scan"]
+        B2["Bandit: Python SAST Scan"]
+    end
+    
+    subgraph Job2 ["Job 2: IaC Security"]
+        C1["Trivy: K8s & Terraform Config Scan"]
+    end
+    
+    B --> D{"Security Gates Passed?"}
+    C --> D
+    
+    subgraph Job3 ["Job 3: Container Build & Delivery"]
+        D -->|"Yes"| E["Docker Build: Test Image"]
+        E --> F["Trivy: Container CVE Vulnerability Scan"]
+        F --> G{"CVE HIGH/CRITICAL = 0?"}
+        G -->|"Pass"| H["Docker Hub Push: :latest & :sha"]
+    end
+```
+
+### Security Gates & Layer Pertahanan:
+1. **Secret Detection (Gitleaks)**: Memindai seluruh riwayat commit dari kebocoran credential (API key, AWS access key, Grafana cloud token).
+2. **SAST Code Scanning (Bandit)**: Memindai codebase Python (`app/main.py`) terhadap celah keamanan (CWE/OWASP).
+3. **IaC & Manifest Misconfiguration (Trivy Config)**: Memindai manifest Kubernetes (`k8s/`) dan Terraform (`terraform/`) untuk mendeteksi *insecure configurations* (root user, missing resource limits, privilege escalation).
+4. **Container Image CVE Scanning (Trivy Container)**: Memindai OS base image (`python:3.12-slim`) dan dependencies terhadap CVE severity `HIGH` & `CRITICAL`.
+5. **Dual-Tagging Delivery**: Push ke Docker Hub dengan tag `:latest` (kemudahan deploy) dan `:${{ github.sha }}` (auditability & rollback traceability).
+
+---
+
+## 4. Struktur Repository
 
 ```text
 currency/
+├── .github/
+│   └── workflows/
+│       └── ci-cd.yaml          # DevSecOps Pipeline (Gitleaks, Bandit, Trivy, Docker Hub)
 ├── terraform/                  # Infrastruktur AWS (IaC)
 │   ├── provider.tf             # AWS Provider (~> 5.0)
 │   ├── backend.tf              # Local state
@@ -81,12 +129,13 @@ currency/
 │   └── stop.ps1                # Cleanup K8s resources -> Terraform destroy
 │
 ├── .gitignore                  # Melindungi state file Terraform dan API token rahasia
+├── .trivyignore                # Whitelist CVE OS tanpa upstream fix
 └── README.md                   # Dokumentasi lengkap project
 ```
 
 ---
 
-## 4. Custom Metrics & Observability Dashboard
+## 5. Custom Metrics & Observability Dashboard (CIA Triad)
 
 Aplikasi mengekspos metrik Prometheus standar industri di endpoint `/metrics`:
 - `crypto_price_usd{symbol="BTC|ETH|SOL|DOGE|XRP|LINK"}` (Gauge): Harga terkini koin crypto.
@@ -101,9 +150,14 @@ Aplikasi mengekspos metrik Prometheus standar industri di endpoint `/metrics`:
 5. **Upstream Latency** (Gauge Speedometer): Waktu respons API upstream (<1s Hijau, 1-3s Kuning, >3s Merah).
 6. **Pod CPU & Memory Usage** (Time Series / Gauge): Utilisasi sumber daya pod terhadap batas limit (CPU 250m, RAM 500MiB) untuk mencegah crash *OOMKilled*.
 
+### Keamanan & Observability Berbasis CIA Triad:
+* **Integrity (Data Feed Anomaly)**: Deteksi anomali lonjakan harga ekstrem atau *poisoned data feed* menggunakan Z-Score PromQL.
+* **Availability (Pod Health & Restarts)**: Deteksi *CrashLoopBackOff* atau lonjakan restart container secara instan (`increase(kube_pod_container_status_restarts_total[5m]) > 0`).
+* **Confidentiality / Probing (Access Anomalies)**: Monitoring laju respon HTTP non-standar / unauthorized untuk mendeteksi upaya penyerangan atau scanning unauthorized endpoint.
+
 ---
 
-## 5. Cara Menjalankan
+## 6. Cara Menjalankan
 
 ### Prasyarat
 - AWS CLI terkonfigurasi dengan akses Administrator (`aws configure`).
